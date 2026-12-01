@@ -1,46 +1,92 @@
 # Preset File Format
 
-Channel presets are stored as `.dm3p` files in `FactoryPreset/Library/BankA/` within the firmware, and in user storage at `/yamaha/userdata/`. Filenames are UUIDs with no human-readable component.
-
-**Status: partially documented.** The header structure is known; the payload encoding is not yet fully decoded.
+Channel presets are stored as `.dm3p` files in `FactoryPreset/Library/BankA/` within the firmware, and in user storage at `/yamaha/userdata/`. Filenames are UUIDs with no human-readable component (name and metadata are stored inside the file).
 
 ---
 
-## Header
+## Container
 
-`.dm3p` files use an `#YAMAHA MBDFPreset` container — same structure as the firmware's MBDFArchive but with a different magic string.
+`.dm3p` files use the `#YAMAHA MBDFPreset` container — same 72-byte header structure as the firmware MBDFArchive.
 
 ```
 Offset  Size  Content
-0x00     18   Magic: "#YAMAHA MBDFPreset"
-0x24      3   Product ID: "DM3"
-0x48     ...  "#MMS FIELD\0\0Preset\0..."
-0x60     ...  "MMSXLIT\0PresetInfo\0..." (MMS cross-link table)
-...           Payload (binary, encoding TBD)
+0x00     20   Magic: "#YAMAHA MBDFPreset\0\0"
+0x1b      1   0x24 (offset to product ID field)
+0x24      4   Product ID: "DM3\0"
+0x38     16   File UUID (unique per file — not a checksum)
+0x48     12   "#MMS FIELD\0\0"
+0x54     16   Content type: "Preset\0\0\0\0\0\0\0\0\0\0"
+0x64      4   MMSXLIT block size (LE uint32)
+0x68      8   "MMSXLIT\0"
+0x70     16   XLIT type: "PresetInfo\0\0\0\0\0\0"
+0x90     32   Schema UUID (ASCII hex, same across all same-type files)
+0xb8+    ...  COL0 collection blocks
 ```
 
-File sizes observed: 7,472 bytes (small preset) and 9,424–10,120 bytes (larger). The difference likely reflects whether the preset includes channel strip data only vs. full bus send configuration.
+The 16-byte UUID at 0x38 is unique to each file and identifies the specific preset instance.
 
 ---
 
-## MMS FIELD / MMSXLIT
+## COL0 collection block format
 
-The `#MMS FIELD` block appears to identify what parameter collections are stored in the preset. `MMSXLIT` (MMS cross-link table) maps stored fields back to the [[Parameter Model]] XML addresses.
+After the header, all data is stored as a sequence of `COL0` (Collection 0) blocks:
 
-This is the same mechanism used by scene files — the DM3 likely uses one common serialisation format for all snapshot types.
+```
+Offset  Size  Content
++0x00     4   Block total size (LE uint32)
++0x04     4   Data payload size (LE uint32)
++0x08    16   Block name (null-padded, e.g. "COL0PresetInfo")
++0x18    16   Unknown (zero-padded)
++0x28     4   Data offset (LE uint32)
++0x2c     4   Unknown
++0x30     4   Data payload size (repeated)
++0x34     4   Block count or type
++0x38+   ...  Data payload
+```
 
 ---
 
-## What's not yet known
+## Preset metadata fields (from MMSXLIT schema, all dm3p files)
 
-- Exact offset and size of the parameter data block
-- How stored values map back to MMS XML parameter indices
-- Whether the payload is raw binary or has an additional compression layer
+| Field | Description |
+|---|---|
+| `ProductName` | Always `"DM3"` |
+| `ProductSubName` | Variant (e.g. `"DM3S"`) |
+| `IncludedChNum` | Number of channels in preset |
+| `ChType` | Channel type (input, ST in, FX return, mix, matrix, stereo) |
+| `Protect` | Protect flag |
+| `Title` | Preset name (user-visible) |
+
+---
+
+## File sizes and content types
+
+Three distinct sizes exist in the factory library — differences reflect which parameter blocks are included:
+
+| Size (bytes) | Content |
+|---|---|
+| 2,988 | Minimal — metadata + basic channel parameters only |
+| 5,808 | Partial channel strip |
+| 7,472 | Standard — full channel strip (EQ, comp, gate, delay, sends) |
+| 9,424 | Extended — with additional processing blocks |
+| 10,120 | Full — all blocks including FX routing |
+
+---
+
+## Schema UUID
+
+The 32-character hex string at offset 0x90 is the same across all standard `.dm3p` files:
+
+```
+5fd99703ed425f9cfcfeaa857e6c265b
+```
+
+The Dante preset (in `FactoryPreset/Library/Dante/`) has a different UUID, confirming it uses a different schema.
 
 ---
 
 ## Related
 
-- [[Scene File Format]] — scenes use the same MBDFPreset-style container
-- [[Parameter Model]] — the XML model these files reference
-- [[Firmware Structure]] — where preset files live in the firmware tar
+- [[Scene File Format]] — same MBDF container family, full mixer scope
+- [[Parameter Model]] — `mms_PresetInfo.xml` defines the schema
+- [[Firmware Structure]] — `tools/extract-firmware.py` extracts the factory preset files

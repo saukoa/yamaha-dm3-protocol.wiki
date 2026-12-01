@@ -132,6 +132,17 @@ Prminfo format: `id "address" xdim ydim min max "default" "unit" type uitype acc
 | 0 | `R2D:MeterLevel/A` | 150 |
 | 1 | `R2D:MeterLevel/B` | 150 |
 
+Start a meter stream with `mtrstart <address>`. Pushes `NOTIFY mtr` lines at approximately 10 Hz:
+
+```
+→ mtrstart R2D:MeterLevel/A
+← OK mtrstart R2D:MeterLevel/A
+← NOTIFY mtr R2D:MeterLevel/A level 08 12 1c 26 30 ... (150 hex bytes)
+← NOTIFY mtr R2D:MeterLevel/A level 09 13 1d 27 31 ...
+```
+
+Each frame is 150 single-byte values. With no connected R2D device (Rio box, amplifier), the DM3 generates a counting test pattern — values increment by 10 across the array, shifting by 1 each frame. Live level data appears when a compatible device is connected.
+
 ---
 
 ## Port 50001 — Diagnostics shell

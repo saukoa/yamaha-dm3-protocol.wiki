@@ -1,55 +1,104 @@
 # Scene File Format
 
-DM3 scenes (snapshots of the full mixer state) are stored using the `#YAMAHA MBDFBackup` container format — a variant of the same MBDFArchive family used by firmware and presets.
-
-**Status: partially documented.** The header structure is confirmed; the payload encoding is not yet fully decoded.
+DM3 scenes (full mixer state snapshots) are stored as `.dm3s` files. Factory scenes live in `FactoryPreset/SceneList/BankA/` and `BankB/` within the firmware. User scenes are stored in `/yamaha/userdata/`.
 
 ---
 
-## Container
+## File types
+
+Three related file types exist in the MBDF container family:
+
+| Extension | Magic | Size | Description |
+|---|---|---|---|
+| `.dm3s` | `#YAMAHA MBDFScene` | 45,120 bytes (fixed) | Single scene — full mixer state |
+| `.dm3p` | `#YAMAHA MBDFPreset` | 2,988–10,120 bytes | Channel strip preset |
+| `.bup` | `#YAMAHA MBDFBackup` | varies | Scene list / backup index |
+
+---
+
+## Container header (all types — 72 bytes)
 
 ```
 Offset  Size  Content
-0x00     18   Magic: "#YAMAHA MBDFBackup"
-0x24      3   Product ID: "DM3"
-0x38      4   Version bytes (e.g. 0x52 0x03 0x0a 0x09 for V3.10)
-0x48+    ...  "#MMS FIELD\0..." — parameter field data
+0x00     20   Magic: "#YAMAHA MBDFScene\0\0\0"
+0x1b      1   0x24 (offset to product ID)
+0x24      4   Product ID: "DM3\0"
+0x38     16   File UUID (unique per file)
+0x48     12   "#MMS FIELD\0\0"
+0x54     16   Content type: "Scene\0\0\0\0\0\0\0\0\0\0\0"
+0x64      4   MMSXLIT block size (LE uint32)
+0x68      8   "MMSXLIT\0"
+0x70     16   XLIT type: "SceneInfo\0\0\0\0\0\0\0"
+0x90     32   Schema UUID (same across all dm3s files)
+0xb8+    ...  COL0 collection blocks
 ```
 
-The `.bup` file in `FactoryPreset/CurrentList/CurrentListBackupFile.bup` is 8,408 bytes and stores the factory default scene state.
+Same structure as [[Preset File Format]] — only the magic string and content type name differ.
 
 ---
 
-## MBDFBackup vs MBDFArchive vs MBDFPreset
+## Scene metadata fields (from MMSXLIT schema)
 
-The same family of containers is used for different purposes:
-
-| Magic | Used for |
+| Field | Description |
 |---|---|
-| `#YAMAHA MBDFArchive` | Firmware update (`.bin`) |
-| `#YAMAHA MBDFBackup` | Full mixer snapshot / scene |
-| `#YAMAHA MBDFPreset` | Channel strip preset (`.dm3p`) |
-
-All share the same header layout, offset for product ID, and `#MMS FIELD` payload encoding. The 16-byte checksum field at `0x38` is present in all variants (algorithm still unknown).
-
----
-
-## Scene storage at runtime
-
-Scenes are stored in `/yamaha/userdata/` on the device (not accessible without shell access, since SSH is closed). The scene list is managed by the `mms_SceneList.xml` / `mms_SceneInfo.xml` parameter model — up to 300 scenes per the `SceneList` collection structure.
+| `ProductName` | `"DM3"` |
+| `ProductSubName` | Variant |
+| `DataType` | Scene type |
+| `Protect` | Protect flag |
+| `Title` | Scene name (user-visible) |
+| `Comment` | User comment |
+| `OwnerName` | Author name |
 
 ---
 
-## What's not yet known
+## Scene vs preset scope
 
-- Full payload structure beyond the `#MMS FIELD` / `MMSXLIT` markers
-- How scene data differs from preset data (scope: full mix vs. channel strip)
-- Whether scene files are transferable between DM3 firmware versions
+| | Preset (`.dm3p`) | Scene (`.dm3s`) |
+|---|---|---|
+| Scope | Single channel strip | Full mixer state |
+| File size | 2,988–10,120 bytes | 45,120 bytes (always fixed) |
+| Routing | Not included | Included |
+| Bus config | Not included | Included |
+| Count in firmware | 283 | 15 |
+
+The fixed 45,120-byte size for all scene files confirms scenes always store the complete parameter state regardless of what has been configured.
+
+---
+
+## Backup file (`.bup`)
+
+`CurrentListBackupFile.bup` is an index file that:
+- Uses the `#YAMAHA MBDFBackup` magic
+- Contains a `SceneList` collection with references to `.dm3s` filenames
+- Acts as the scene bank manifest — the mixer reads this to know which scenes are in which bank positions
+
+```
+COL0SceneList → COL0Bank → FileName entries (UUID.dm3s references)
+```
+
+---
+
+## Schema UUID
+
+All `.dm3s` scene files share the same schema UUID at offset 0x90:
+
+```
+797eb42b23fccdc3586d522c285b7ee6
+```
+
+Different from the preset schema UUID (`5fd99703...`), confirming separate schemas.
+
+---
+
+## Runtime scene count
+
+`get R2D:DevStatus/SceneNo 0 0` on port 49312 returns the current scene name (e.g. `"B01"`). Scene recall via network requires the MMIX binary protocol (MSCS service on port 50368) — not available via RCP or SCP.
 
 ---
 
 ## Related
 
-- [[Preset File Format]] — same container family, channel-strip scope
+- [[Preset File Format]] — same MBDF container, channel-strip scope
+- [[MMIX-MPRC Binary Protocol]] — required for scene recall over the network
 - [[Parameter Model]] — `mms_SceneInfo.xml`, `mms_SceneList.xml`, `mms_SceneStatus.xml`
-- [[Firmware Structure]] — `tools/extract-firmware.py` to access the factory `.bup` file
+- [[Firmware Structure]] — `tools/extract-firmware.py` extracts factory scenes
