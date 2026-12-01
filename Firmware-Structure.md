@@ -103,12 +103,19 @@ The `format.sh` script from the firmware confirms systemd: `systemctl stop yamah
 
 **Open TCP ports — full scan of 1–65535 on V3.10:**
 
-| Port | Service |
-|---|---|
-| 49280 | [[RCP Protocol]] — text protocol |
-| 50368 | [[MMIX-MPRC Binary Protocol]] — binary protocol (DM3 Editor) |
+| Port | Service | Notes |
+|---|---|---|
+| 5355 | LLMNR | Link-Local Multicast Name Resolution — passive listener, no TCP response |
+| 49280 | [[RCP Protocol]] | Text protocol — mixing control |
+| 49312 | RCP variant | Same `get`/`set` format as RCP, different address namespace — not yet decoded |
+| 50001 | Diagnostics | Banner: `####--- DM3/3S Diagnostics ---###` — command format unknown |
+| 50368 | [[MMIX-MPRC Binary Protocol]] | Binary protocol — DM3 Editor |
 
-No web UI, no Telnet, no additional management interfaces. These are the only two TCP ports accepting connections.
+No web UI, no Telnet, no SSH.
+
+**Port 49312** accepts the same line-delimited ASCII format as RCP and returns `ERROR get UnknownAddress` (not `WrongFormat`) for untested addresses, confirming the address format is correct. The address namespace is distinct from `MIXER:Current/...` on port 49280 and has not yet been identified.
+
+**Port 50001** is a diagnostics shell. It prints a banner on connect and responds to unknown commands with `DIAG COMMAND ERROR! <cmd>`. The command whitelist is embedded in `app_console` and has not been decoded from outside the binary. Firmware strings confirm three error types: `DIAG SEQ ERROR!`, `DIAG COMMAND ERROR!`, `DIAG RESULT ERROR!`.
 
 ---
 
