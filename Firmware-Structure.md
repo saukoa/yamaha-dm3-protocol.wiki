@@ -101,6 +101,15 @@ Image_rcc/               Qt resource files
 
 The `format.sh` script from the firmware confirms systemd: `systemctl stop yamaha-recplay` / `systemctl start yamaha-recplay`.
 
+**Open TCP ports — full scan of 1–65535 on V3.10:**
+
+| Port | Service |
+|---|---|
+| 49280 | [[RCP Protocol]] — text protocol |
+| 50368 | [[MMIX-MPRC Binary Protocol]] — binary protocol (DM3 Editor) |
+
+No web UI, no Telnet, no additional management interfaces. These are the only two TCP ports accepting connections.
+
 ---
 
 ## Checksum field
